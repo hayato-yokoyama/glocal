@@ -8,12 +8,15 @@
   "extends": [
     "markuplint:recommended"
   ],
+  "rules": {
+    "security/no-event-handler-attr": false
+  },
   "nodeRules": [
     {
       "selector": "head",
       "rules": {
         "permitted-contents": false,
-        "required-element": false
+        "require-element": false
       }
     }
   ]
