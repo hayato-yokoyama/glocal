@@ -58,7 +58,7 @@
 ## Security & Configuration Tips
 
 - 環境変数: `GOOGLE_MAPS_API_KEY`, `NEXT_PUBLIC_GA_ID` を `.env.local` に設定。公開リポジトリへコミットしないこと。雛形は `.env.example`。
-- モック応答: API キーを使わずに検索フローを確認したい場合は `.env.local` に `USE_MOCK_NEARBY_SEARCH=true` を設定する。`/api/nearbySearch` だけがモック化され、ジャンル・キーワード・営業中の絞り込みと `food_group` の重複排除は実装どおりに動作する。
+- モック応答: API キーを使わずに検索フローを確認したい場合は `.env.local` に `USE_MOCK_NEARBY_SEARCH=true` を設定する。`/api/nearbySearch` だけがモック化され、ジャンル・キーワード・営業中の絞り込みは実装どおりに動作する。
 - 外部 API 呼び出しはサーバ側 Route Handlers（`src/app/api/**`）を優先し、クライアントには公開不要な値を渡さない。
 
 ## Future Extensions（拡張の指針）

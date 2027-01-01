@@ -6,12 +6,10 @@ import { NextRequest } from "next/server";
 
 const client = new Client({});
 
-const FOOD_GROUP_TYPES = ["restaurant", "cafe", "bar", "bakery"] as const;
-
 /**
  * 実際の NearbySearch API の代わりに `src/mocks/nearbySearch.json` を返すかどうか。
  * `.env.local` で `USE_MOCK_NEARBY_SEARCH=true` を指定したときだけ有効になる。
- * 未指定なら開発環境でも実 API を叩くため、ジャンル分岐や重複排除がそのまま動作する。
+ * 未指定なら開発環境でも実 API を叩く。
  */
 const useMockNearbySearch = process.env.USE_MOCK_NEARBY_SEARCH === "true";
 
@@ -121,27 +119,12 @@ export async function GET(
 
   const fetchPlaces: PlacesFetcher = useMockNearbySearch ? mockFetcher : createGoogleFetcher(lat, lng, radius);
 
-  const types = genre === "food_group" ? FOOD_GROUP_TYPES : [genre || undefined];
-
+  const type = genre || undefined;
   const foundPlaces: LocatedPlace[] = [];
-  let hasReachedLimit = false;
-
-  const fetchPlacesOfType = (type: string | undefined) => {
-    let count = 0;
-    return fetchPlaces({ isOpen, keyword, type }).pipe(
-      Stream.tap((places) =>
-        Effect.sync(() => {
-          count += places.length;
-          hasReachedLimit ||= count >= MAX_RESULTS;
-          foundPlaces.push(...places.flatMap((place) => toLocatedPlace(place) ?? []));
-        })
-      )
-    );
-  };
 
   /** 上限に達したときだけ、エリアを分割して調べ直す */
   const searchRest = Stream.suspend(() => {
-    if (!hasReachedLimit || useMockNearbySearch) {
+    if (foundPlaces.length < MAX_RESULTS || useMockNearbySearch) {
       return Stream.empty;
     }
     // 新 Nearby Search はキーワードで絞り込めない
@@ -157,7 +140,7 @@ export async function GET(
           radius: Number(radius),
           // 画面を離れたら残りの呼び出しを止める
           signal: AbortSignal.any([signal, request.signal]),
-          types: types.filter((type) => type !== undefined),
+          type,
         })
       )
     ).pipe(
@@ -167,8 +150,11 @@ export async function GET(
     );
   });
 
-  // 全ページが揃うのを待たず、取得できた分から NDJSON で返す。ジャンル間の重複はクライアントで取り除く
-  const body = Stream.mergeAll(types.map(fetchPlacesOfType), { concurrency: "unbounded" }).pipe(
+  // 全ページが揃うのを待たず、取得できた分から NDJSON で返す
+  const body = fetchPlaces({ isOpen, keyword, type }).pipe(
+    Stream.tap((places) =>
+      Effect.sync(() => foundPlaces.push(...places.flatMap((place) => toLocatedPlace(place) ?? [])))
+    ),
     Stream.map((places) => toChunk({ places: places.map(toSummary) })),
     Stream.concat(searchRest),
     Stream.catchAll((error) => {

@@ -99,7 +99,10 @@ const TopForm = () => {
       <Fieldset variant="unstyled" legend={<span className="text-base font-bold">ジャンル（複数不可）</span>}>
         <Chip.Group {...form.getInputProps("genre")}>
           <Group>
-            <Chip value="food_group">飲食</Chip>
+            <Chip value="restaurant">レストラン</Chip>
+            <Chip value="cafe">カフェ</Chip>
+            <Chip value="bar">バー</Chip>
+            <Chip value="bakery">ベーカリー</Chip>
             <Chip value="tourist_attraction">観光地</Chip>
             <Chip value="lodging">ホテル・宿泊</Chip>
             <Chip value="park">公園</Chip>

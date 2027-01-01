@@ -24,7 +24,7 @@ type SplitSearchParams = {
   knownPlaces: LocatedPlace[];
   radius: number;
   signal: AbortSignal;
-  types: string[];
+  type?: string;
 };
 
 type SearchNearbyResponse = {
@@ -70,7 +70,7 @@ const splitCell = ({ half, x, y }: Cell, radius: number): Cell[] => {
  * Google の API はレビュー数順に並べられず、1回の件数にも上限があるため、上限に達した区画だけを細かく分けて調べ直す。
  * 途中で失敗した場合（1日の割り当て超過など）も、そこまでに見つかった場所から上位を返す。
  */
-export const splitSearch = async ({ center, isOpen, knownPlaces, radius, signal, types }: SplitSearchParams) => {
+export const splitSearch = async ({ center, isOpen, knownPlaces, radius, signal, type }: SplitSearchParams) => {
   const found = new Map(knownPlaces.map((place) => [place.placeId, place]));
   const fieldMask = (isOpen ? [...FIELD_MASK, "currentOpeningHours.openNow"] : FIELD_MASK)
     .map((field) => `places.${field}`)
@@ -86,7 +86,7 @@ export const splitSearch = async ({ center, isOpen, knownPlaces, radius, signal,
     const { lat, lng } = toLatLng(center, cell.x, cell.y);
     const response = await fetch("https://places.googleapis.com/v1/places:searchNearby", {
       body: JSON.stringify({
-        ...(types.length > 0 && { includedTypes: types }),
+        ...(type && { includedTypes: [type] }),
         languageCode: "ja",
         locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius: searchRadius } },
         maxResultCount: RESULT_LIMIT,
