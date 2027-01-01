@@ -1,6 +1,7 @@
 import SearchActionAffix from "@/components/search/SearchActionAffix";
 import SearchList from "@/components/search/SearchList";
-import { SearchParams, StationResponse } from "@/types/common";
+import { resolvePlace } from "@/lib/resolvePlace";
+import { SearchParams } from "@/types/common";
 
 export async function generateMetadata({ params }: { params: Promise<{ distance: string; place: string }> }) {
   const { distance, place } = await params;
@@ -31,6 +32,7 @@ export async function generateMetadata({ params }: { params: Promise<{ distance:
   };
 }
 
+// loading.tsx は置かない。React はフォールバックを一度出すと最低 300ms 表示し続けるため、キャッシュ済みの検索がかえって遅くなる
 const SearchPage = async ({
   params,
   searchParams,
@@ -40,25 +42,19 @@ const SearchPage = async ({
 }) => {
   const { distance, place } = await params;
   const { genre, isOpen, keyword } = await searchParams;
-  // 地名と同名の駅があるかどうか、取得する
-  const stationResponse = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL}/api/getStation/${place}`);
-  const stationData: StationResponse = await stationResponse.json();
-  const isStationName = stationData.response.station ? true : false;
-
-  /** 駅名変換したPlace */
-  const adjustedPlace = isStationName ? `${place}駅` : place;
+  const resolvedPlace = await resolvePlace(decodeURIComponent(place));
 
   const formattedSearchParams: SearchParams = {
     distance: Number(distance),
     genre: genre ? decodeURIComponent(genre) : "",
     isOpen: isOpen ? true : false,
     keyword: keyword ? decodeURIComponent(keyword) : "",
-    place: decodeURIComponent(adjustedPlace),
+    place: resolvedPlace.place,
   };
 
   return (
     <div className="mb-20 flex flex-col gap-y-4">
-      <SearchList searchParams={formattedSearchParams} />
+      <SearchList resolvedPlace={resolvedPlace} searchParams={formattedSearchParams} />
       <SearchActionAffix />
     </div>
   );
