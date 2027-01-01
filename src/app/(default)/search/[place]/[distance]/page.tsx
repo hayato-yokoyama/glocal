@@ -20,10 +20,10 @@ export async function generateMetadata({ params }: { params: Promise<{ distance:
       return "自動車5分圏内";
     }
     if (distance === "3000") {
-      return "徒歩8分圏内";
+      return "自動車8分圏内";
     }
     if (distance === "10000") {
-      return "徒歩15分圏内";
+      return "自動車15分圏内";
     }
     return `${distance}m圏内`;
   };
