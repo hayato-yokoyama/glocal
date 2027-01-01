@@ -1,3 +1,4 @@
+import { LocatedPlace, splitSearch } from "@/lib/splitSearch";
 import { NearbySearchChunk, PlaceSummary } from "@/types/common";
 import { Client, Language, PlaceData } from "@googlemaps/google-maps-services-js";
 import { Effect, Option, Stream } from "effect";
@@ -25,6 +26,8 @@ type PlacesFetcher = (condition: SearchCondition) => Stream.Stream<Partial<Place
 
 /** NearbySearch は1ページ20件、最大3ページ */
 const MAX_PAGES = 3;
+/** この件数に達したら、返しきれていない場所が残っているとみなす */
+const MAX_RESULTS = MAX_PAGES * 20;
 /** next_page_token は発行されてから有効になるまで時間がかかる */
 const PAGE_TOKEN_DELAY = "2 seconds";
 
@@ -98,6 +101,13 @@ const toSummary = (place: Partial<PlaceData>): PlaceSummary => ({
   ratingTotal: place.user_ratings_total ?? 0,
 });
 
+const toLocatedPlace = (place: Partial<PlaceData>): LocatedPlace | undefined =>
+  place.geometry && { ...toSummary(place), location: place.geometry.location };
+
+const toChunk = (chunk: NearbySearchChunk) => chunk;
+
+export const maxDuration = 60;
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ lat: string; lng: string; radius: string }> }
@@ -113,12 +123,54 @@ export async function GET(
 
   const types = genre === "food_group" ? FOOD_GROUP_TYPES : [genre || undefined];
 
+  const foundPlaces: LocatedPlace[] = [];
+  let hasReachedLimit = false;
+
+  const fetchPlacesOfType = (type: string | undefined) => {
+    let count = 0;
+    return fetchPlaces({ isOpen, keyword, type }).pipe(
+      Stream.tap((places) =>
+        Effect.sync(() => {
+          count += places.length;
+          hasReachedLimit ||= count >= MAX_RESULTS;
+          foundPlaces.push(...places.flatMap((place) => toLocatedPlace(place) ?? []));
+        })
+      )
+    );
+  };
+
+  /** 上限に達したときだけ、エリアを分割して調べ直す */
+  const searchRest = Stream.suspend(() => {
+    if (!hasReachedLimit || useMockNearbySearch) {
+      return Stream.empty;
+    }
+    // 新 Nearby Search はキーワードで絞り込めない
+    if (keyword) {
+      return Stream.succeed(toChunk({ hasUnexplored: true }));
+    }
+    return Stream.fromEffect(
+      Effect.promise((signal) =>
+        splitSearch({
+          center: { lat: Number(lat), lng: Number(lng) },
+          isOpen: isOpen === "true",
+          knownPlaces: foundPlaces,
+          radius: Number(radius),
+          // 画面を離れたら残りの呼び出しを止める
+          signal: AbortSignal.any([signal, request.signal]),
+          types: types.filter((type) => type !== undefined),
+        })
+      )
+    ).pipe(
+      Stream.map(({ hasUnexplored, places }) =>
+        toChunk({ hasUnexplored, topPlaces: places.map(({ location: _, ...summary }) => summary) })
+      )
+    );
+  });
+
   // 全ページが揃うのを待たず、取得できた分から NDJSON で返す。ジャンル間の重複はクライアントで取り除く
-  const body = Stream.mergeAll(
-    types.map((type) => fetchPlaces({ isOpen, keyword, type })),
-    { concurrency: "unbounded" }
-  ).pipe(
-    Stream.map((places): NearbySearchChunk => ({ places: places.map(toSummary) })),
+  const body = Stream.mergeAll(types.map(fetchPlacesOfType), { concurrency: "unbounded" }).pipe(
+    Stream.map((places) => toChunk({ places: places.map(toSummary) })),
+    Stream.concat(searchRest),
     Stream.catchAll((error) => {
       console.error(error.message);
       return Stream.succeed<NearbySearchChunk>({ error: true });
