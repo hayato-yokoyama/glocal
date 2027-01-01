@@ -34,10 +34,10 @@ Glocal は Google Maps API を使用し、星評価ではなくレビュー数�
 **データフロー:**
 
 1. ユーザーが`TopForm`コンポーネント経由で検索を送信
-2. アプリが`/api/getStation/[address]`経由で場所名が駅と一致するかチェック
+2. サーバーの`resolvePlace`（`src/lib/resolvePlace.ts`）が場所名と同名の駅があるかチェック（結果はキャッシュ）
 3. 駅が見つかった場合、場所名に「駅」を付加
-4. `/api/geocode/[address]`経由で場所をジオコーディング
-5. `/api/nearbySearch/[lat]/[lng]/[radius]`経由で近隣検索を実行
+4. 同じく`resolvePlace`が場所をジオコーディング（結果はキャッシュ。Google の規約上、緯度経度のキャッシュは最長 30 日）
+5. `/api/nearbySearch/[lat]/[lng]/[radius]`経由で近隣検索を実行。全ページを待たず、取得できた分から NDJSON で順に返して表示する
 6. 結果は`user_ratings_total`で降順ソート
 
 ### 技術スタック
@@ -66,11 +66,12 @@ type SearchParams = {
 **カスタムフック使用法:**
 
 - `useSearchPlaces(searchParams, latLng)` - レビュー数でカテゴリー化された場所を返す
-- `useLatLng(place)` - 場所名を座標に変換
+- `useCurrentLocation(enabled)` - ブラウザから現在地を取得
 
 **API ルート:**
 
-- すべての API ルートは JSON レスポンスを返す
+- API ルートは JSON を返す（`nearbySearch` は NDJSON、`getPlaceImage` はリダイレクト）
+- Google の場所情報（店名・レビュー数など）は規約によりサーバーでキャッシュしない
 - Google Maps API 呼び出しはサーバーサイドのみ
 - エラーハンドリングには API エラーと空の結果の両方を含む
 
@@ -84,7 +85,6 @@ type SearchParams = {
 
 ### 環境要件
 
-- `NEXT_PUBLIC_BASE_URL` - API 呼び出し用ベース URL
 - `GOOGLE_MAPS_API_KEY` - Google Maps API キー（サーバーサイドのみ）
 - `NEXT_PUBLIC_GA_ID` - Google Analytics 測定 ID（本番のみ挿入）
 - `USE_MOCK_NEARBY_SEARCH` - `true` で `/api/nearbySearch` が `src/mocks/nearbySearch.json` を返す（任意）

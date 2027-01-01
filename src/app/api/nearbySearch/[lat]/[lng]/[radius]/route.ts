@@ -1,6 +1,7 @@
+import { NearbySearchChunk, PlaceSummary } from "@/types/common";
 import { Client, Language, PlaceData } from "@googlemaps/google-maps-services-js";
-import { Effect } from "effect";
-import { NextRequest, NextResponse } from "next/server";
+import { Effect, Option, Stream } from "effect";
+import { NextRequest } from "next/server";
 
 const client = new Client({});
 
@@ -19,68 +20,83 @@ type SearchCondition = {
   type: string | undefined;
 };
 
-/** 検索条件から場所の一覧を取得する。実 API 版とモック版で同じ形にすることで後続の処理を共通化する */
-type PlacesFetcher = (condition: SearchCondition) => Effect.Effect<Partial<PlaceData>[], Error>;
+/** 検索条件に合う場所を、取得できたページから順に流す。実 API 版とモック版で同じ形にすることで後続の処理を共通化する */
+type PlacesFetcher = (condition: SearchCondition) => Stream.Stream<Partial<PlaceData>[], Error>;
+
+/** NearbySearch は1ページ20件、最大3ページ */
+const MAX_PAGES = 3;
+/** next_page_token は発行されてから有効になるまで時間がかかる */
+const PAGE_TOKEN_DELAY = "2 seconds";
 
 const createGoogleFetcher =
   (lat: string, lng: string, radius: string): PlacesFetcher =>
-  ({ isOpen, keyword, type }) =>
-    Effect.tryPromise({
-      catch: (error) => new Error(`NearbySearch API failed: ${error}`),
-      try: async () => {
-        let nextPageToken = undefined;
-        let results: Partial<PlaceData>[] = [];
-
-        for (let i = 0; i < 3; i++) {
-          const response = await client.placesNearby({
+  ({ isOpen, keyword, type }) => {
+    const fetchPage = (pagetoken?: string) =>
+      Effect.tryPromise({
+        catch: (error) => new Error(`NearbySearch API failed: ${error instanceof Error ? error.message : "unknown"}`),
+        try: async () => {
+          const { data } = await client.placesNearby({
             params: {
               key: process.env.GOOGLE_MAPS_API_KEY || "",
               keyword: keyword || undefined,
               language: Language.ja,
               location: [Number(lat), Number(lng)],
               opennow: isOpen === "true",
-              pagetoken: nextPageToken,
+              pagetoken,
               radius: Number(radius),
               type: type || undefined,
             },
           });
+          return data;
+        },
+      });
 
-          results = results.concat(response.data.results);
-
-          if (response.data.next_page_token) {
-            nextPageToken = response.data.next_page_token;
-            await new Promise((resolve) => setTimeout(resolve, 2000));
-          } else {
-            break;
-          }
-        }
-
-        return results;
-      },
-    });
+    return Stream.paginateEffect({ page: 1, token: undefined as string | undefined }, ({ page, token }) =>
+      fetchPage(token).pipe(
+        Effect.delay(token ? PAGE_TOKEN_DELAY : 0),
+        Effect.map((data) => [
+          data.results,
+          data.next_page_token && page < MAX_PAGES
+            ? Option.some({ page: page + 1, token: data.next_page_token })
+            : Option.none(),
+        ])
+      )
+    );
+  };
 
 /** モックデータを検索条件で絞り込む。緯度経度と半径は使わないが、種別・キーワード・営業中の絞り込みは再現する */
 const mockFetcher: PlacesFetcher = ({ isOpen, keyword, type }) =>
-  Effect.tryPromise({
-    catch: (error) => new Error(`Failed to load mock places: ${error}`),
-    try: async () => {
-      // 別チャンクに切り出し、フラグが有効なときだけ読み込む（通常のリクエストではロードされない）
-      const { default: places } = await import("@/mocks/nearbySearch.json");
+  Stream.fromEffect(
+    Effect.tryPromise({
+      catch: (error) => new Error(`Failed to load mock places: ${error}`),
+      try: async () => {
+        // 別チャンクに切り出し、フラグが有効なときだけ読み込む（通常のリクエストではロードされない）
+        const { default: places } = await import("@/mocks/nearbySearch.json");
 
-      return (places as unknown as Partial<PlaceData>[]).filter((place) => {
-        if (type && !(place.types as string[] | undefined)?.includes(type)) {
-          return false;
-        }
-        if (keyword && !`${place.name ?? ""} ${place.vicinity ?? ""}`.includes(keyword)) {
-          return false;
-        }
-        if (isOpen === "true" && !place.opening_hours?.open_now) {
-          return false;
-        }
-        return true;
-      });
-    },
-  });
+        return (places as unknown as Partial<PlaceData>[]).filter((place) => {
+          if (type && !(place.types as string[] | undefined)?.includes(type)) {
+            return false;
+          }
+          if (keyword && !`${place.name ?? ""} ${place.vicinity ?? ""}`.includes(keyword)) {
+            return false;
+          }
+          if (isOpen === "true" && !place.opening_hours?.open_now) {
+            return false;
+          }
+          return true;
+        });
+      },
+    })
+  );
+
+/** 一覧の表示に使う項目だけを残して転送量を減らす */
+const toSummary = (place: Partial<PlaceData>): PlaceSummary => ({
+  name: place.name ?? "",
+  photoReference: place.photos?.[0]?.photo_reference,
+  placeId: place.place_id ?? "",
+  rating: place.rating ?? 0,
+  ratingTotal: place.user_ratings_total ?? 0,
+});
 
 export async function GET(
   request: NextRequest,
@@ -95,23 +111,24 @@ export async function GET(
 
   const fetchPlaces: PlacesFetcher = useMockNearbySearch ? mockFetcher : createGoogleFetcher(lat, lng, radius);
 
-  const fetchEffect =
-    genre === "food_group"
-      ? Effect.all(
-          FOOD_GROUP_TYPES.map((type) => fetchPlaces({ isOpen, keyword, type })),
-          { concurrency: "unbounded" }
-        ).pipe(
-          Effect.map((allResults) => {
-            const merged = allResults.flat();
-            return Array.from(new Map(merged.map((p) => [p.place_id, p])).values());
-          })
-        )
-      : fetchPlaces({ isOpen, keyword, type: genre || undefined });
+  const types = genre === "food_group" ? FOOD_GROUP_TYPES : [genre || undefined];
 
-  const program = fetchEffect.pipe(
-    Effect.map((results) => NextResponse.json(results)),
-    Effect.catchAll((error) => Effect.succeed(NextResponse.json({ error: error.message }, { status: 500 })))
+  // 全ページが揃うのを待たず、取得できた分から NDJSON で返す。ジャンル間の重複はクライアントで取り除く
+  const body = Stream.mergeAll(
+    types.map((type) => fetchPlaces({ isOpen, keyword, type })),
+    { concurrency: "unbounded" }
+  ).pipe(
+    Stream.map((places): NearbySearchChunk => ({ places: places.map(toSummary) })),
+    Stream.catchAll((error) => {
+      console.error(error.message);
+      return Stream.succeed<NearbySearchChunk>({ error: true });
+    }),
+    Stream.map((chunk) => `${JSON.stringify(chunk)}\n`),
+    Stream.encodeText,
+    Stream.toReadableStream
   );
 
-  return Effect.runPromise(program);
+  return new Response(body, {
+    headers: { "Cache-Control": "no-store", "Content-Type": "application/x-ndjson; charset=utf-8" },
+  });
 }

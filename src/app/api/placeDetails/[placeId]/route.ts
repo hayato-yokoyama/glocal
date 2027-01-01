@@ -4,6 +4,19 @@ import { NextResponse } from "next/server";
 
 const client = new Client({});
 
+/** 詳細モーダルで表示する項目だけを取得する */
+const DETAIL_FIELDS = [
+  "formatted_phone_number",
+  "name",
+  "opening_hours",
+  "photos",
+  "rating",
+  "reviews",
+  "url",
+  "user_ratings_total",
+  "website",
+];
+
 export async function GET(_: Request, { params }: { params: Promise<{ placeId: string }> }) {
   const { placeId } = await params;
 
@@ -12,6 +25,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ placeId: s
     try: () =>
       client.placeDetails({
         params: {
+          fields: DETAIL_FIELDS,
           key: process.env.GOOGLE_MAPS_API_KEY || "",
           language: Language.ja,
           place_id: placeId,
