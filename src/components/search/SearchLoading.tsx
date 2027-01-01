@@ -1,6 +1,6 @@
 import { Loader, Text } from "@mantine/core";
 
-const Loading = () => {
+const SearchLoading = () => {
   return (
     <div className="flex h-64 items-center justify-center">
       <div className="flex flex-col gap-y-8 text-center">
@@ -14,4 +14,4 @@ const Loading = () => {
   );
 };
 
-export default Loading;
+export default SearchLoading;

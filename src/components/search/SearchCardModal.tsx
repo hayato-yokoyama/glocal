@@ -1,16 +1,17 @@
 "use client";
 
+import { getPhotoUrl } from "@/lib/getPhotoUrl";
 import { PlaceDetailsResponseData } from "@googlemaps/google-maps-services-js";
 import { Carousel } from "@mantine/carousel";
 import "@mantine/carousel/styles.css";
 import { Anchor, Avatar, Badge, Group, Image, Loader, Text, Title } from "@mantine/core";
 import { IconClockFilled, IconMapPinFilled, IconPhoneFilled, IconStarFilled, IconWorld } from "@tabler/icons-react";
 import NextImage from "next/image";
-import useSWR from "swr";
+import useSWRImmutable from "swr/immutable";
 
 const fetchDetail = async (placeId: string) => {
   try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL}/api/placeDetails/${placeId}`);
+    const res = await fetch(`/api/placeDetails/${placeId}`);
     const data: PlaceDetailsResponseData = await res.json();
     const result = data.result;
     return result;
@@ -25,15 +26,14 @@ type SearchCardModalProps = {
 
 type PlaceDetail = PlaceDetailsResponseData["result"];
 
-const setPhotoUrl = (photoReference: string) =>
-  `${process.env.NEXT_PUBLIC_BASE_URL}/api/getPlaceImage?photo_reference=${photoReference}`;
-
 const SearchCardModal = ({ placeId }: SearchCardModalProps) => {
   const {
     data: detail,
     error,
     isLoading,
-  } = useSWR<PlaceDetail | undefined>(placeId ? ["place-details", placeId] : null, async () => fetchDetail(placeId));
+  } = useSWRImmutable<PlaceDetail | undefined>(placeId ? ["place-details", placeId] : null, async () =>
+    fetchDetail(placeId)
+  );
 
   if (isLoading) {
     return (
@@ -62,7 +62,7 @@ const SearchCardModal = ({ placeId }: SearchCardModalProps) => {
   }
 
   const photos = detail.photos?.map((photo) => {
-    return setPhotoUrl(photo.photo_reference);
+    return getPhotoUrl(photo.photo_reference);
   });
   return (
     <div className="flex flex-col gap-y-3">

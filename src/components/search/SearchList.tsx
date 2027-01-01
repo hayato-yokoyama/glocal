@@ -1,53 +1,64 @@
 "use client";
 
-import Loading from "@/app/(default)/search/[place]/[distance]/loading";
 import SearchCard from "@/components/search/SearchCard";
 import SearchError from "@/components/search/SearchError";
+import SearchLoading from "@/components/search/SearchLoading";
 import SearchNotFound from "@/components/search/SearchNotFound";
 import SearchNotFoundPlace from "@/components/search/SearchNotFoundPlace";
-import { useLatLng } from "@/hooks/useLatLng";
+import { useCurrentLocation } from "@/hooks/useCurrentLocation";
 import { useSearchPlaces } from "@/hooks/useSearchPlaces";
-import { SearchParams } from "@/types/common";
-import { PlaceData } from "@googlemaps/google-maps-services-js";
-import { Alert, Title } from "@mantine/core";
+import { PlaceSummary, ResolvedPlace, SearchParams } from "@/types/common";
+import { Alert, Loader, Modal, Title } from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
+import dynamic from "next/dynamic";
+import { useCallback, useState } from "react";
+
+// カルーセルを含み重いため、最初に詳細を開くときまで読み込まない
+const SearchCardModal = dynamic(() => import("@/components/search/SearchCardModal"), {
+  loading: () => (
+    <div className="flex justify-center py-6">
+      <Loader size="sm" />
+    </div>
+  ),
+});
 
 type SearchListProps = {
+  resolvedPlace: ResolvedPlace;
   searchParams: SearchParams;
 };
 
-const SearchList = ({ searchParams }: SearchListProps) => {
-  const {
-    data: latLng,
-    error: latLngError,
-    isEmpty: isLatLngEmpty,
-    isLoading: isLatLngLoading,
-  } = useLatLng(searchParams.place);
+const SearchList = ({ resolvedPlace, searchParams }: SearchListProps) => {
+  const [isOpenDetail, { open, close }] = useDisclosure(false);
+  const [selectedPlaceId, setSelectedPlaceId] = useState("");
 
-  const {
-    data: places,
-    error: placesError,
-    isEmpty: isPlacesEmpty,
-    isLoading: isPlacesLoading,
-  } = useSearchPlaces(searchParams, latLng || undefined);
+  const currentLocation = useCurrentLocation(resolvedPlace.status === "currentLocation");
+  const latLng = resolvedPlace.status === "found" ? resolvedPlace.latLng : currentLocation.data;
 
-  if (latLngError || placesError) {
-    return <SearchError error={latLngError || placesError} />;
-  }
+  const { data: places, error: placesError, isEmpty, isLoadingMore, isPartial } = useSearchPlaces(searchParams, latLng);
 
-  if (isLatLngLoading || isPlacesLoading) {
-    return <Loading />;
-  }
+  const handleSelect = useCallback(
+    (placeId: string) => {
+      setSelectedPlaceId(placeId);
+      open();
+    },
+    [open]
+  );
 
-  if (isLatLngEmpty) {
+  if (resolvedPlace.status === "notFound") {
     return <SearchNotFoundPlace place={searchParams.place} />;
   }
 
-  if (isPlacesEmpty) {
+  const error = currentLocation.error || placesError;
+  if (resolvedPlace.status === "error" || error) {
+    return <SearchError error={error} />;
+  }
+
+  if (isEmpty) {
     return <SearchNotFound />;
   }
 
-  if (!places || !latLng) {
-    return null;
+  if (!places) {
+    return <SearchLoading />;
   }
 
   return (
@@ -57,25 +68,48 @@ const SearchList = ({ searchParams }: SearchListProps) => {
         から
         <span className="mx-1 font-bold">{searchParams.distance}m</span>
         圏内の検索結果
+        {isLoadingMore && (
+          <span className="ml-2 inline-flex items-center gap-x-1 text-xs" role="status">
+            <Loader size={12} />
+            さらに読み込み中
+          </span>
+        )}
       </Alert>
+      {isPartial && (
+        <Alert variant="light" color="yellow">
+          一部の結果を取得できませんでした。
+        </Alert>
+      )}
 
       <div className="flex flex-col gap-y-12">
-        <SearchListSection minTotal={10000} places={places.placesOver10000} />
-        <SearchListSection minTotal={5000} places={places.placesOver5000} />
-        <SearchListSection minTotal={1000} places={places.placesOver1000} />
-        <SearchListSection minTotal={500} places={places.placesOver500} />
-        <SearchListSection minTotal={300} places={places.placesOver300} />
-        <SearchListSection minTotal={100} places={places.placesOver100} />
-        <SearchListSection minTotal={50} places={places.placesOver50} />
-        <SearchListSection places={places.placesUnder50} />
+        <SearchListSection minTotal={10000} places={places.placesOver10000} onSelect={handleSelect} />
+        <SearchListSection minTotal={5000} places={places.placesOver5000} onSelect={handleSelect} />
+        <SearchListSection minTotal={1000} places={places.placesOver1000} onSelect={handleSelect} />
+        <SearchListSection minTotal={500} places={places.placesOver500} onSelect={handleSelect} />
+        <SearchListSection minTotal={300} places={places.placesOver300} onSelect={handleSelect} />
+        <SearchListSection minTotal={100} places={places.placesOver100} onSelect={handleSelect} />
+        <SearchListSection minTotal={50} places={places.placesOver50} onSelect={handleSelect} />
+        <SearchListSection places={places.placesUnder50} onSelect={handleSelect} />
       </div>
+
+      <Modal opened={isOpenDetail} onClose={close} centered size="lg">
+        <SearchCardModal placeId={selectedPlaceId} />
+      </Modal>
     </div>
   );
 };
 
 export default SearchList;
 
-const SearchListSection = ({ minTotal, places }: { minTotal?: number; places: Partial<PlaceData>[] }) => {
+const SearchListSection = ({
+  minTotal,
+  onSelect,
+  places,
+}: {
+  minTotal?: number;
+  onSelect: (placeId: string) => void;
+  places: PlaceSummary[];
+}) => {
   if (places.length <= 0) {
     return null;
   }
@@ -91,19 +125,9 @@ const SearchListSection = ({ minTotal, places }: { minTotal?: number; places: Pa
         </Title>
       )}
       <div className="grid grid-cols-1 gap-4 xs:grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-        {places.map((place) => {
-          return (
-            <SearchCard
-              key={place.place_id}
-              photo={place.photos ? place.photos[0] : undefined}
-              place={place.name || ""}
-              placeTypes={place.types || []}
-              rating={place.rating ? place.rating : 0}
-              ratingTotal={place.user_ratings_total ? place.user_ratings_total : 0}
-              placeId={place.place_id || ""}
-            />
-          );
-        })}
+        {places.map((place) => (
+          <SearchCard key={place.placeId} place={place} onSelect={onSelect} />
+        ))}
       </div>
     </div>
   );
