@@ -13,6 +13,7 @@
     "lint:fix": "eslint . --fix",
     "lint:html": "markuplint \"**/*.{jsx,tsx}\"",
     "format": "prettier --write --ignore-path .gitignore './**/*.{js,jsx,ts,tsx,json,css,scss}'",
+    "verify:split-search": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/verifySplitSearch.ts",
     "prepare": "husky install"
   },
   "lint-staged": {

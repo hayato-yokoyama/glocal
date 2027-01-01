@@ -34,7 +34,14 @@ const SearchList = ({ resolvedPlace, searchParams }: SearchListProps) => {
   const currentLocation = useCurrentLocation(resolvedPlace.status === "currentLocation");
   const latLng = resolvedPlace.status === "found" ? resolvedPlace.latLng : currentLocation.data;
 
-  const { data: places, error: placesError, isEmpty, isLoadingMore, isPartial } = useSearchPlaces(searchParams, latLng);
+  const {
+    data: places,
+    error: placesError,
+    hasUnexplored,
+    isEmpty,
+    isLoadingMore,
+    isPartial,
+  } = useSearchPlaces(searchParams, latLng);
 
   const handleSelect = useCallback(
     (placeId: string) => {
@@ -78,6 +85,11 @@ const SearchList = ({ resolvedPlace, searchParams }: SearchListProps) => {
       {isPartial && (
         <Alert variant="light" color="yellow">
           一部の結果を取得できませんでした。
+        </Alert>
+      )}
+      {hasUnexplored && (
+        <Alert variant="light" color="gray">
+          場所が多いため、調べきれていない範囲があります。距離を短くすると、より正確になります。
         </Alert>
       )}
 

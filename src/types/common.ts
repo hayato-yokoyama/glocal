@@ -42,4 +42,12 @@ export type PlaceSummary = {
 };
 
 /** `/api/nearbySearch` が1行ずつ返す NDJSON の型 */
-export type NearbySearchChunk = { error: true } | { places: PlaceSummary[] };
+export type NearbySearchChunk =
+  | { error: true }
+  | { places: PlaceSummary[] }
+  | {
+      /** 場所が多く、調べきれていない範囲が残っている */
+      hasUnexplored: boolean;
+      /** 分割検索で確定した上位の場所。それまでの結果をすべて置き換える */
+      topPlaces?: PlaceSummary[];
+    };

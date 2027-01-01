@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import useSWRImmutable from "swr/immutable";
 
 type SearchResult = {
+  /** 場所が多く、調べきれていない範囲が残っている */
+  hasUnexplored: boolean;
   /** 途中で失敗し、一部の結果しか取得できていない */
   isPartial: boolean;
   places: PlaceSummary[];
@@ -28,8 +30,9 @@ const getUrl = ({ distance, genre, isOpen, keyword }: SearchParams, latLng?: Lat
 
 /** NDJSON を読み進め、行が届くたびにそこまでの結果を onProgress に渡す */
 const fetchPlaces = async (url: string, onProgress: (places: PlaceSummary[]) => void): Promise<SearchResult> => {
+  let hasUnexplored = false;
   const placesById = new Map<string, PlaceSummary>();
-  const toResult = (isPartial: boolean) => ({ isPartial, places: Array.from(placesById.values()) });
+  const toResult = (isPartial: boolean) => ({ hasUnexplored, isPartial, places: Array.from(placesById.values()) });
 
   try {
     const response = await fetch(url);
@@ -52,7 +55,15 @@ const fetchPlaces = async (url: string, onProgress: (places: PlaceSummary[]) => 
         if ("error" in chunk) {
           throw new Error("nearbySearch failed");
         }
-        chunk.places.forEach((place) => placesById.set(place.placeId, place));
+        if ("hasUnexplored" in chunk) {
+          hasUnexplored = chunk.hasUnexplored;
+          if (!chunk.topPlaces) {
+            continue;
+          }
+          placesById.clear();
+        }
+        const places = "places" in chunk ? chunk.places : chunk.topPlaces;
+        places?.forEach((place) => placesById.set(place.placeId, place));
       }
       if (lines.length > 0 && placesById.size > 0) {
         onProgress(toResult(false).places);
@@ -105,6 +116,7 @@ export const useSearchPlaces = (searchParams: SearchParams, latLng?: LatLngLiter
   return {
     data: categorized,
     error,
+    hasUnexplored: data?.hasUnexplored ?? false,
     isEmpty: data?.places.length === 0,
     isLoadingMore: !data && !error,
     isPartial: data?.isPartial ?? false,
