@@ -7,6 +7,7 @@ import "@mantine/carousel/styles.css";
 import { Anchor, Avatar, Badge, Group, Image, Loader, Text, Title } from "@mantine/core";
 import { IconClockFilled, IconMapPinFilled, IconPhoneFilled, IconStarFilled, IconWorld } from "@tabler/icons-react";
 import NextImage from "next/image";
+import { useState } from "react";
 import useSWRImmutable from "swr/immutable";
 
 const fetchDetail = async (placeId: string) => {
@@ -66,24 +67,7 @@ const SearchCardModal = ({ placeId }: SearchCardModalProps) => {
   });
   return (
     <div className="flex flex-col gap-y-3">
-      {photos && (
-        <Carousel withIndicators emblaOptions={{ loop: true }}>
-          {photos.map((url) => (
-            <Carousel.Slide key={url} className="relative aspect-[4/3]">
-              <Image
-                component={NextImage}
-                fill
-                sizes="(max-width: 600px) 100vw"
-                src={url}
-                alt=""
-                fallbackSrc="/no-image.jpg"
-                radius="sm"
-                unoptimized
-              />
-            </Carousel.Slide>
-          ))}
-        </Carousel>
-      )}
+      {photos && <SearchCardDetailPhotos photos={photos} />}
       <div>
         <Group>
           <span className="text-sm font-bold">
@@ -175,6 +159,39 @@ const SearchCardModal = ({ placeId }: SearchCardModalProps) => {
 };
 
 export default SearchCardModal;
+
+/** 写真は1枚ごとに課金されるため、表示中の1枚と次の1枚だけを読み込む。一度読み込んだ写真は残す */
+const SearchCardDetailPhotos = ({ photos }: { photos: string[] }) => {
+  const [visited, setVisited] = useState<number[]>([0]);
+
+  const isShown = (index: number) => visited.some((v) => index === v || index === (v + 1) % photos.length);
+
+  return (
+    <Carousel
+      withIndicators
+      emblaOptions={{ loop: true }}
+      onSlideChange={(index) => setVisited((prev) => (prev.includes(index) ? prev : [...prev, index]))}
+    >
+      {photos.map((url, index) => (
+        <Carousel.Slide key={url} className="relative aspect-[4/3] rounded bg-slate-100">
+          {isShown(index) && (
+            <Image
+              component={NextImage}
+              fill
+              sizes="(max-width: 600px) 100vw"
+              src={url}
+              alt=""
+              fallbackSrc="/no-image.jpg"
+              loading="eager"
+              radius="sm"
+              unoptimized
+            />
+          )}
+        </Carousel.Slide>
+      ))}
+    </Carousel>
+  );
+};
 
 const SearchCardDetailReviews = ({
   comment,
