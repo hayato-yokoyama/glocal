@@ -88,7 +88,7 @@ type SearchParams = {
 
 - `/api/nearbySearch/[lat]/[lng]/[radius]` - 近隣検索。NDJSON を返す（行の型は `NearbySearchChunk`）
 - `/api/placeDetails/[placeId]` - 詳細モーダル用の場所詳細。JSON を返す
-- `/api/getPlaceImage?photo_reference=` - 写真の実体の URL へリダイレクトする。API キーをブラウザに渡さないため、転送先はサーバーで解決する
+- `/api/getPlaceImage?photo_reference=` - 写真の実体の URL へリダイレクトする。API キーをブラウザに渡さないため、転送先はサーバーで解決する。1 回の読み込みごとに課金されるため、一覧は画面の近く（200px 以内）に来た写真だけ、詳細は表示中と次の 1 枚だけを読み込む
 - Google の場所情報（店名・レビュー数など）は規約によりサーバーでキャッシュしない
 - Google Maps API 呼び出しはサーバーサイドのみ
 - エラーハンドリングには API エラーと空の結果の両方を含む
