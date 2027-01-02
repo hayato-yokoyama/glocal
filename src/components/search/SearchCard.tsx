@@ -1,9 +1,10 @@
 import { getPhotoUrl } from "@/lib/getPhotoUrl";
 import { PlaceSummary } from "@/types/common";
 import { Card, Group, Image, Title } from "@mantine/core";
+import { useIntersection } from "@mantine/hooks";
 import { IconStarFilled } from "@tabler/icons-react";
 import NextImage from "next/image";
-import { memo } from "react";
+import { memo, useState } from "react";
 
 type SearchCardProps = {
   onSelect: (placeId: string) => void;
@@ -12,6 +13,13 @@ type SearchCardProps = {
 
 const SearchCard = ({ onSelect, place }: SearchCardProps) => {
   const { name, photoReference, placeId, rating, ratingTotal } = place;
+
+  // 写真は1枚ごとに課金される。ブラウザの遅延読み込みはかなり先の画像まで取得するため、画面に近づくまで描画しない
+  const { entry, ref } = useIntersection<HTMLDivElement>({ rootMargin: "200px" });
+  const [isPhotoShown, setIsPhotoShown] = useState(false);
+  if (entry?.isIntersecting && !isPhotoShown) {
+    setIsPhotoShown(true);
+  }
 
   return (
     <Card
@@ -23,17 +31,19 @@ const SearchCard = ({ onSelect, place }: SearchCardProps) => {
       role="button"
       tabIndex={0}
     >
-      <div className="relative aspect-video">
-        <Image
-          component={NextImage}
-          fill
-          sizes="(max-width: 600px) 100vw"
-          src={photoReference ? getPhotoUrl(photoReference) : "/no-image.jpg"}
-          alt=""
-          fallbackSrc="/no-image.jpg"
-          radius="sm"
-          unoptimized
-        />
+      <div ref={ref} className="relative aspect-video rounded bg-slate-100">
+        {isPhotoShown && (
+          <Image
+            component={NextImage}
+            fill
+            sizes="(max-width: 600px) 100vw"
+            src={photoReference ? getPhotoUrl(photoReference) : "/no-image.jpg"}
+            alt=""
+            fallbackSrc="/no-image.jpg"
+            radius="sm"
+            unoptimized
+          />
+        )}
       </div>
 
       <div>
